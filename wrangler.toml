@@ -12,7 +12,12 @@ fallthrough = true
 binding = "MEDIA"
 bucket_name = "video-ai-studio-media"
 
+[ai]
+binding = "AI"
+
 [vars]
+# Model AI untuk tulis skrip (Workers AI)
+AI_MODEL = "@cf/openai/gpt-oss-120b"
 # Had storan dalam bait (5 GB)
 STORAGE_CAP_BYTES = "5368709120"
 # Had kos per video (USD), untuk fasa seterusnya

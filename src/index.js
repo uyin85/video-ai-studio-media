@@ -1,8 +1,9 @@
 // Worker utama: API storan R2 + hidang web app (public/index.html)
 import HTML from "../public/index.html";
+import { handleDrama } from "./drama.js";
 
 const MAX_UPLOAD_BYTES = 200 * 1024 * 1024; // 200 MB satu fail
-const ALLOWED_PREFIXES = ["refs/", "videos/"];
+const ALLOWED_PREFIXES = ["refs/", "videos/", "dramas/"];
 
 const json = (data, status = 200) =>
   new Response(JSON.stringify(data), {
@@ -59,6 +60,11 @@ async function handleApi(request, env, url) {
   if (!authorized(request, env)) return json({ error: "Kata laluan salah" }, 401);
 
   if (path === "/api/usage" && method === "GET") return json(await usage(env));
+
+  if (path.startsWith("/api/dramas")) {
+    const res = await handleDrama(request, env, url, json);
+    if (res) return res;
+  }
 
   if (path === "/api/files" && method === "GET") {
     const prefix = url.searchParams.get("prefix") || "";

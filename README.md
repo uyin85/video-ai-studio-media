@@ -8,6 +8,12 @@ Web app peribadi untuk menjana video menegak 9:16 menggunakan ComfyUI di RunPod 
 - Had storan 5 GB, meter penggunaan, padam satu fail atau kosongkan semua
 - Mod: klip biasa (aktif), video muzik dan drama mikro (akan datang)
 
+## Drama mikro
+Mod "Drama mikro" guna Workers AI (`AI_MODEL` dalam wrangler.toml) untuk:
+idea → rangka siri (watak + episod) → babak setiap episod (dialog BM, prompt shot BI 9:16).
+Semua boleh diedit dan disimpan sebagai JSON dalam R2 (`dramas/`).
+Ujian tempatan tanpa AI sebenar: `npx wrangler dev -c test/wrangler.test.toml --local`
+
 ## Rahsia
 Jangan simpan kunci dalam repo. Set melalui Cloudflare:
 ```

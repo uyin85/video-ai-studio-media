@@ -46,6 +46,22 @@
   .files li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: #000; border: 1px solid var(--line); padding: 10px 14px; border-radius: 8px; display: none; max-width: calc(100% - 32px); }
   #login { max-width: 360px; margin: 80px auto; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .ep { border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-top: 12px; background: #13161c; }
+  .ep > summary { cursor: pointer; font-weight: 600; list-style: none; }
+  .ep > summary::-webkit-details-marker { display: none; }
+  .ep > summary::before { content: "▸ "; color: var(--muted); }
+  .ep[open] > summary::before { content: "▾ "; }
+  .scene { border-left: 3px solid var(--accent); padding: 8px 0 8px 12px; margin-top: 12px; }
+  .scene h4 { margin: 0 0 4px; font-size: 14px; }
+  .shot { background: #0c0e12; border: 1px solid var(--line); border-radius: 8px; padding: 8px; margin-top: 8px; }
+  .chars { display: grid; gap: 8px; }
+  .char { border: 1px solid var(--line); border-radius: 8px; padding: 8px; background: #0c0e12; }
+  .char .grid2 input { margin: 0; }
+  textarea.sm { min-height: 60px; }
+  .busy { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: none; place-items: center; z-index: 9; }
+  .busy div { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px 20px; }
+  .tag { display: inline-block; font-size: 12px; color: var(--muted); border: 1px solid var(--line); border-radius: 99px; padding: 1px 8px; margin-left: 6px; }
 </style>
 </head>
 <body>
@@ -64,11 +80,12 @@
   <section class="card">
     <h2>Video baharu</h2>
     <div class="modes">
-      <div class="mode on" data-mode="clip">Klip biasa<small>Fasa 1</small></div>
+      <div class="mode on" data-mode="clip">Klip biasa<small>klip tunggal</small></div>
       <div class="mode off" title="Akan datang">Video muzik<small>akan datang</small></div>
-      <div class="mode off" title="Akan datang">Drama mikro<small>akan datang</small></div>
+      <div class="mode" data-mode="drama">Drama mikro<small>rancang episod</small></div>
     </div>
 
+    <div id="clipPanel">
     <label for="prompt">Cerita / idea video</label>
     <textarea id="prompt" placeholder="Contoh: Seorang budak berlari di sawah padi waktu matahari terbenam, kamera mengikut dari belakang..."></textarea>
 
@@ -81,6 +98,29 @@
     <div class="row" style="margin-top:16px">
       <button id="genBtn" disabled title="Perlu sambung RunPod (Fasa 2)">Jana video</button>
       <span class="muted">Penjanaan akan aktif selepas RunPod disambung.</span>
+    </div>
+    </div>
+
+    <div id="dramaPanel" hidden>
+      <div class="row" style="margin-top:16px">
+        <select id="dramaList" style="flex:1;min-width:0"><option value="">Drama tersimpan...</option></select>
+        <button class="ghost" id="dramaNewBtn">+ Baharu</button>
+      </div>
+
+      <div id="dramaForm">
+        <label for="dIdea">Idea cerita</label>
+        <textarea id="dIdea" placeholder="Contoh: Pemuda kampung yang lemah dan selalu dibuli, belajar silat daripada orang tua misteri dan akhirnya menjadi pelindung kampung."></textarea>
+        <div class="grid2">
+          <div><label for="dEps">Bilangan episod</label><input type="text" inputmode="numeric" id="dEps" value="5"></div>
+          <div><label for="dSecs">Saat setiap episod</label>
+            <select id="dSecs"><option>30</option><option selected>60</option><option>90</option><option>120</option></select></div>
+        </div>
+        <label for="dStyle">Genre / gaya (pilihan)</label>
+        <input type="text" id="dStyle" placeholder="Contoh: aksi kampung, emosi, ala filem Melayu 90-an">
+        <div class="row" style="margin-top:16px"><button id="dGenBtn">Cadang episod</button></div>
+      </div>
+
+      <div id="dramaEditor" hidden></div>
     </div>
   </section>
 
@@ -104,6 +144,7 @@
 </main>
 </div>
 <div class="toast" id="toast"></div>
+<div class="busy" id="busy"><div id="busyText">AI sedang menulis...</div></div>
 
 <script>
 const $ = (id) => document.getElementById(id);
@@ -151,7 +192,7 @@ async function refresh() {
   for (const x of f.files) {
     const li = document.createElement("li");
     li.innerHTML = `<span></span><span class="muted"></span><button class="ghost" style="padding:2px 8px">Padam</button>`;
-    li.children[0].textContent = (x.key.startsWith("videos/") ? "🎞 " : "🖼 ") + x.name;
+    li.children[0].textContent = (x.key.startsWith("videos/") ? "🎞 " : x.key.startsWith("dramas/") ? "📜 " : "🖼 ") + x.name;
     li.children[1].textContent = fmt(x.size);
     li.children[2].onclick = () => del(x.key);
     $("files").appendChild(li);
@@ -198,6 +239,195 @@ drop.ondragleave = () => drop.classList.remove("over");
 drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove("over"); upload(e.dataTransfer.files); };
 $("clearRefs").onclick = () => clearKind("refs", "semua gambar rujukan");
 $("clearAll").onclick = () => clearKind("all", "SEMUA fail (gambar dan video)");
+// ---------- Mod ----------
+document.querySelectorAll(".mode[data-mode]").forEach((el) => {
+  el.onclick = () => {
+    document.querySelectorAll(".mode[data-mode]").forEach((m) => m.classList.toggle("on", m === el));
+    $("clipPanel").hidden = el.dataset.mode !== "clip";
+    $("dramaPanel").hidden = el.dataset.mode !== "drama";
+    if (el.dataset.mode === "drama") loadDramaList();
+  };
+});
+
+// ---------- Drama ----------
+let drama = null;
+let dirty = false;
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+function busy(on, text) {
+  $("busyText").textContent = text || "AI sedang menulis...";
+  $("busy").style.display = on ? "grid" : "none";
+}
+
+async function loadDramaList(selectId) {
+  try {
+    const { dramas } = await api("/api/dramas");
+    const sel = $("dramaList");
+    sel.innerHTML = `<option value="">Drama tersimpan (${dramas.length})...</option>` +
+      dramas.map((d) => `<option value="${esc(d.id)}">${esc(d.title)}</option>`).join("");
+    if (selectId) sel.value = selectId;
+  } catch (e) { toast(e.message); }
+}
+
+$("dramaList").onchange = async (e) => {
+  const id = e.target.value;
+  if (!id) return;
+  if (dirty && !confirm("Ada perubahan belum disimpan. Teruskan?")) return;
+  try { drama = await api("/api/dramas/" + id); dirty = false; renderDrama(); }
+  catch (err) { toast(err.message); }
+};
+
+$("dramaNewBtn").onclick = () => {
+  if (dirty && !confirm("Ada perubahan belum disimpan. Teruskan?")) return;
+  drama = null; dirty = false; $("dramaList").value = "";
+  $("dramaForm").hidden = false; $("dramaEditor").hidden = true;
+};
+
+$("dGenBtn").onclick = async () => {
+  const idea = $("dIdea").value.trim();
+  if (!idea) return toast("Tulis idea cerita dahulu");
+  busy(true, "AI sedang merangka episod... (10 hingga 40 saat)");
+  try {
+    drama = await api("/api/dramas", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ idea, episodes: $("dEps").value, seconds: $("dSecs").value, style: $("dStyle").value }),
+    });
+    dirty = false; renderDrama(); loadDramaList(drama.id); refresh();
+  } catch (e) { toast(e.message); }
+  busy(false);
+};
+
+function setPath(obj, path, value) {
+  const keys = path.split(".");
+  let o = obj;
+  for (let i = 0; i < keys.length - 1; i++) o = o[keys[i]];
+  o[keys[keys.length - 1]] = value;
+}
+
+const dialogueToText = (arr) => (arr || []).map((d) => `${d.speaker}: ${d.line}`).join("\n");
+const textToDialogue = (t) => t.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
+  const i = l.indexOf(":");
+  return i > 0 ? { speaker: l.slice(0, i).trim(), line: l.slice(i + 1).trim() } : { speaker: "", line: l };
+});
+
+function field(path, value, { label, area, sm } = {}) {
+  const input = area
+    ? `<textarea class="${sm ? "sm" : ""}" data-path="${path}">${esc(value)}</textarea>`
+    : `<input type="text" data-path="${path}" value="${esc(value)}">`;
+  return (label ? `<label>${label}</label>` : "") + input;
+}
+
+function sceneSeconds(sc) { return (sc.shots || []).reduce((s, x) => s + (Number(x.seconds) || 0), 0); }
+
+function renderDrama() {
+  const d = drama;
+  $("dramaForm").hidden = true;
+  const ed = $("dramaEditor");
+  ed.hidden = false;
+  const openSet = new Set([...ed.querySelectorAll("details.ep[open]")].map((x) => x.dataset.n));
+  ed.innerHTML = `
+    ${field("title", d.title, { label: "Tajuk siri" })}
+    ${field("logline", d.logline, { label: "Logline", area: true, sm: true })}
+    <p class="muted" style="margin:8px 0 0">${d.episodes.length} episod · ${d.settings.seconds} saat setiap satu${d.settings.style ? " · " + esc(d.settings.style) : ""}</p>
+
+    <label>Watak (rupa ini dipakai untuk semua episod supaya konsisten)</label>
+    <div class="chars">${d.characters.map((c, i) => `
+      <div class="char">
+        <div class="grid2">${field(`characters.${i}.name`, c.name)}${field(`characters.${i}.role`, c.role)}</div>
+        ${field(`characters.${i}.look`, c.look, { area: true, sm: true })}
+        <div class="row" style="margin-top:6px"><button class="ghost" data-act="delChar" data-i="${i}" style="padding:2px 8px">Buang watak</button></div>
+      </div>`).join("")}
+    </div>
+    <div class="row" style="margin-top:8px"><button class="ghost" data-act="addChar">+ Tambah watak</button></div>
+
+    <h2 style="margin:20px 0 0;font-size:15px">Episod</h2>
+    ${d.episodes.map((ep, ei) => `
+      <details class="ep" data-n="${ep.number}" ${openSet.has(String(ep.number)) ? "open" : ""}>
+        <summary>Episod ${ep.number}: ${esc(ep.title)}<span class="tag">${ep.scenes?.length ? ep.scenes.length + " babak" : "belum ada babak"}</span></summary>
+        ${field(`episodes.${ei}.title`, ep.title, { label: "Tajuk" })}
+        ${field(`episodes.${ei}.summary`, ep.summary, { label: "Ringkasan", area: true, sm: true })}
+        ${field(`episodes.${ei}.cliffhanger`, ep.cliffhanger, { label: "Cliffhanger", area: true, sm: true })}
+        <label>Arahan untuk AI (pilihan)</label>
+        <input type="text" class="instr" placeholder="Contoh: tambah watak adik, jadikan lebih sedih">
+        <div class="row" style="margin-top:8px">
+          <button data-act="scenes" data-n="${ep.number}">${ep.scenes?.length ? "Jana semula babak" : "Jana babak"}</button>
+          <button class="ghost" data-act="rewrite" data-n="${ep.number}">Tulis semula rangka</button>
+        </div>
+        ${(ep.scenes || []).map((sc, si) => `
+          <div class="scene">
+            <h4>Babak ${sc.number || si + 1} <span class="tag">${sceneSeconds(sc)} saat</span></h4>
+            <div class="grid2">${field(`episodes.${ei}.scenes.${si}.location`, sc.location)}${field(`episodes.${ei}.scenes.${si}.time`, sc.time)}</div>
+            ${field(`episodes.${ei}.scenes.${si}.action`, sc.action, { label: "Aksi", area: true, sm: true })}
+            <label>Dialog (satu baris: Nama: ayat)</label>
+            <textarea class="sm" data-dialogue="${ei}.${si}">${esc(dialogueToText(sc.dialogue))}</textarea>
+            ${field(`episodes.${ei}.scenes.${si}.narration`, sc.narration, { label: "Narasi", area: true, sm: true })}
+            ${(sc.shots || []).map((sh, hi) => `
+              <div class="shot">
+                <div class="grid2">${field(`episodes.${ei}.scenes.${si}.shots.${hi}.camera`, sh.camera)}${field(`episodes.${ei}.scenes.${si}.shots.${hi}.seconds`, sh.seconds)}</div>
+                ${field(`episodes.${ei}.scenes.${si}.shots.${hi}.prompt`, sh.prompt, { area: true, sm: true })}
+              </div>`).join("")}
+          </div>`).join("")}
+      </details>`).join("")}
+
+    <div class="row" style="margin-top:16px;position:sticky;bottom:0;background:var(--card);padding:10px 0;border-top:1px solid var(--line)">
+      <button id="dSave">Simpan</button>
+      <button class="danger" data-act="delDrama">Padam drama</button>
+      <span class="muted" id="dState">${dirty ? "Belum disimpan" : "Tersimpan"}</span>
+    </div>`;
+}
+
+$("dramaEditor").addEventListener("input", (e) => {
+  const t = e.target;
+  if (t.dataset.path) {
+    const isNum = /\.seconds$/.test(t.dataset.path);
+    setPath(drama, t.dataset.path, isNum ? Number(t.value) || 0 : t.value);
+  } else if (t.dataset.dialogue) {
+    const [ei, si] = t.dataset.dialogue.split(".").map(Number);
+    drama.episodes[ei].scenes[si].dialogue = textToDialogue(t.value);
+  } else return;
+  dirty = true;
+  const st = $("dState"); if (st) st.textContent = "Belum disimpan";
+});
+
+async function saveDrama(quiet) {
+  drama = await api("/api/dramas/" + drama.id, {
+    method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(drama),
+  });
+  dirty = false;
+  if (!quiet) { toast("Disimpan"); renderDrama(); loadDramaList(drama.id); }
+}
+
+$("dramaEditor").addEventListener("click", async (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  const act = b.dataset.act || (b.id === "dSave" ? "save" : "");
+  try {
+    if (act === "save") return await saveDrama();
+    if (act === "addChar") { drama.characters.push({ name: "", role: "", look: "", refKeys: [] }); dirty = true; return renderDrama(); }
+    if (act === "delChar") { drama.characters.splice(Number(b.dataset.i), 1); dirty = true; return renderDrama(); }
+    if (act === "delDrama") {
+      if (!confirm("Padam drama ini? Tidak boleh diundur.")) return;
+      await api("/api/dramas/" + drama.id, { method: "DELETE" });
+      drama = null; dirty = false; $("dramaEditor").hidden = true; $("dramaForm").hidden = false;
+      loadDramaList(); refresh(); return toast("Drama dipadam");
+    }
+    if (act === "scenes" || act === "rewrite") {
+      const n = b.dataset.n;
+      const instruction = b.closest("details").querySelector(".instr").value;
+      if (dirty) await saveDrama(true);
+      busy(true, act === "scenes" ? `AI sedang menulis babak Episod ${n}... (20 hingga 60 saat)` : `AI sedang menulis semula Episod ${n}...`);
+      drama = await api(`/api/dramas/${drama.id}/episodes/${n}/${act}`, {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ instruction }),
+      });
+      dirty = false; renderDrama();
+      const det = $("dramaEditor").querySelector(`details.ep[data-n="${n}"]`); if (det) det.open = true;
+    }
+  } catch (err) { toast(err.message); }
+  busy(false);
+});
+
+window.addEventListener("beforeunload", (e) => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
+
 start();
 </script>
 </body>
