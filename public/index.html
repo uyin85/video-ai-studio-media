@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="ms">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Studio Video AI</title>
+<style>
+  :root {
+    --bg: #0f1115; --card: #181b22; --line: #2a2f3a; --text: #e8eaf0; --muted: #9aa1ae;
+    --accent: #7c5cff; --ok: #22c55e; --warn: #f59e0b; --bad: #ef4444;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--text); }
+  header { padding: 16px; border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  h1 { font-size: 18px; margin: 0; }
+  main { max-width: 1100px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; grid-template-columns: 1fr; }
+  @media (min-width: 900px) { main { grid-template-columns: 1fr 340px; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+  .card h2 { font-size: 15px; margin: 0 0 12px; }
+  label { display: block; font-size: 13px; color: var(--muted); margin: 12px 0 4px; }
+  textarea, select, input[type=text], input[type=password] { width: 100%; background: #0c0e12; color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 10px; font: inherit; }
+  textarea { min-height: 110px; resize: vertical; }
+  button { background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 10px 14px; font: inherit; cursor: pointer; }
+  button.ghost { background: transparent; border: 1px solid var(--line); color: var(--text); }
+  button.danger { background: transparent; border: 1px solid var(--bad); color: var(--bad); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .mode { border: 1px solid var(--line); border-radius: 10px; padding: 10px; text-align: center; font-size: 13px; cursor: pointer; background: #0c0e12; }
+  .mode.on { border-color: var(--accent); }
+  .mode.off { opacity: .45; cursor: not-allowed; }
+  .mode small { display: block; color: var(--muted); }
+  .drop { border: 2px dashed var(--line); border-radius: 10px; padding: 18px; text-align: center; color: var(--muted); cursor: pointer; }
+  .drop.over { border-color: var(--accent); color: var(--text); }
+  .refs { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; margin-top: 12px; }
+  .ref { position: relative; aspect-ratio: 1; border-radius: 8px; overflow: hidden; background: #0c0e12; }
+  .ref img { width: 100%; height: 100%; object-fit: cover; }
+  .ref button { position: absolute; top: 4px; right: 4px; padding: 2px 7px; font-size: 12px; background: rgba(0,0,0,.65); }
+  .preview { aspect-ratio: 9 / 16; max-height: 420px; margin: 0 auto; background: #0c0e12; border: 1px solid var(--line); border-radius: 12px; display: grid; place-items: center; color: var(--muted); font-size: 13px; text-align: center; padding: 12px; }
+  .meter { height: 12px; background: #0c0e12; border-radius: 99px; overflow: hidden; border: 1px solid var(--line); }
+  .meter > div { height: 100%; width: 0; background: var(--ok); transition: width .3s; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .switch { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 14px; }
+  .files { list-style: none; padding: 0; margin: 12px 0 0; max-height: 260px; overflow: auto; }
+  .files li { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .files li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: #000; border: 1px solid var(--line); padding: 10px 14px; border-radius: 8px; display: none; max-width: calc(100% - 32px); }
+  #login { max-width: 360px; margin: 80px auto; }
+</style>
+</head>
+<body>
+<div id="login" class="card" hidden>
+  <h2>Masuk</h2>
+  <input type="password" id="pw" placeholder="Kata laluan app">
+  <div class="row" style="margin-top:12px"><button id="pwBtn">Masuk</button></div>
+</div>
+
+<div id="app" hidden>
+<header>
+  <h1>🎬 Studio Video AI</h1>
+  <span class="muted">Video menegak 9:16 · had USD 1 / video</span>
+</header>
+<main>
+  <section class="card">
+    <h2>Video baharu</h2>
+    <div class="modes">
+      <div class="mode on" data-mode="clip">Klip biasa<small>Fasa 1</small></div>
+      <div class="mode off" title="Akan datang">Video muzik<small>akan datang</small></div>
+      <div class="mode off" title="Akan datang">Drama mikro<small>akan datang</small></div>
+    </div>
+
+    <label for="prompt">Cerita / idea video</label>
+    <textarea id="prompt" placeholder="Contoh: Seorang budak berlari di sawah padi waktu matahari terbenam, kamera mengikut dari belakang..."></textarea>
+
+    <label>Gambar rujukan (tiada had bilangan, AI pilih 1 hingga 3 setiap babak)</label>
+    <div class="drop" id="drop">Seret gambar ke sini atau klik untuk pilih<input type="file" id="fileIn" accept="image/*" multiple hidden></div>
+    <div class="refs" id="refs"></div>
+
+    <label class="switch"><input type="checkbox" id="reviewFirst"> Semak gambar dahulu sebelum jadi video</label>
+
+    <div class="row" style="margin-top:16px">
+      <button id="genBtn" disabled title="Perlu sambung RunPod (Fasa 2)">Jana video</button>
+      <span class="muted">Penjanaan akan aktif selepas RunPod disambung.</span>
+    </div>
+  </section>
+
+  <aside style="display:grid;gap:16px;align-content:start">
+    <section class="card">
+      <h2>Pratonton</h2>
+      <div class="preview" id="preview">Video siap akan dipaparkan di sini (9:16)</div>
+    </section>
+
+    <section class="card">
+      <h2>Storan</h2>
+      <div class="meter"><div id="meterBar"></div></div>
+      <p class="muted" id="meterText" style="margin:8px 0 0">Memuat...</p>
+      <ul class="files" id="files"></ul>
+      <div class="row" style="margin-top:12px">
+        <button class="ghost" id="clearRefs">Kosongkan gambar</button>
+        <button class="danger" id="clearAll">Kosongkan semua</button>
+      </div>
+    </section>
+  </aside>
+</main>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let password = "";
+try { password = localStorage.getItem("app_pw") || ""; } catch {}
+
+function toast(msg) {
+  const t = $("toast"); t.textContent = msg; t.style.display = "block";
+  clearTimeout(t._h); t._h = setTimeout(() => (t.style.display = "none"), 3500);
+}
+const fmt = (b) => b >= 1e9 ? (b / 1073741824).toFixed(2) + " GB" : b >= 1e6 ? (b / 1048576).toFixed(1) + " MB" : (b / 1024).toFixed(0) + " KB";
+
+async function api(path, opts = {}) {
+  opts.headers = { ...(opts.headers || {}), "x-app-password": password };
+  const res = await fetch(path, opts);
+  if (res.status === 401) { showLogin(); throw new Error("Kata laluan diperlukan"); }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || "Ralat " + res.status);
+  return data;
+}
+const fileUrl = (key) => "/api/file/" + encodeURIComponent(key) + (password ? "?p=" + encodeURIComponent(password) : "");
+
+function renderUsage(u) {
+  const pct = Math.min(100, (u.used / u.cap) * 100);
+  const bar = $("meterBar");
+  bar.style.width = pct + "%";
+  bar.style.background = pct > 90 ? "var(--bad)" : pct > 70 ? "var(--warn)" : "var(--ok)";
+  $("meterText").textContent = `${fmt(u.used)} daripada ${fmt(u.cap)} digunakan (${pct.toFixed(1)}%) · ${u.count} fail`;
+}
+
+async function refresh() {
+  const [u, f] = await Promise.all([api("/api/usage"), api("/api/files")]);
+  renderUsage(u);
+  const refs = f.files.filter((x) => x.key.startsWith("refs/"));
+  $("refs").innerHTML = "";
+  for (const r of refs) {
+    const d = document.createElement("div"); d.className = "ref";
+    d.innerHTML = `<img loading="lazy" alt=""><button title="Padam">✕</button>`;
+    d.querySelector("img").src = fileUrl(r.key);
+    d.querySelector("img").alt = r.name;
+    d.querySelector("button").onclick = () => del(r.key);
+    $("refs").appendChild(d);
+  }
+  $("files").innerHTML = "";
+  for (const x of f.files) {
+    const li = document.createElement("li");
+    li.innerHTML = `<span></span><span class="muted"></span><button class="ghost" style="padding:2px 8px">Padam</button>`;
+    li.children[0].textContent = (x.key.startsWith("videos/") ? "🎞 " : "🖼 ") + x.name;
+    li.children[1].textContent = fmt(x.size);
+    li.children[2].onclick = () => del(x.key);
+    $("files").appendChild(li);
+  }
+  if (!f.files.length) $("files").innerHTML = `<li class="muted">Tiada fail lagi</li>`;
+}
+
+async function del(key) {
+  try { await api("/api/file/" + encodeURIComponent(key), { method: "DELETE" }); await refresh(); }
+  catch (e) { toast(e.message); }
+}
+
+async function upload(files) {
+  for (const file of files) {
+    if (!file.type.startsWith("image/")) continue;
+    try {
+      await api(`/api/upload?kind=refs&name=${encodeURIComponent(file.name)}`, {
+        method: "PUT", headers: { "content-type": file.type }, body: file,
+      });
+    } catch (e) { toast(file.name + ": " + e.message); break; }
+  }
+  await refresh();
+}
+
+async function clearKind(kind, label) {
+  if (!confirm(`Padam ${label}? Tindakan ini tidak boleh diundur.`)) return;
+  try { const r = await api("/api/clear?kind=" + kind, { method: "POST" }); toast(r.deleted + " fail dipadam"); await refresh(); }
+  catch (e) { toast(e.message); }
+}
+
+function showLogin() { $("app").hidden = true; $("login").hidden = false; }
+async function start() {
+  try { await api("/api/usage"); $("login").hidden = true; $("app").hidden = false; await refresh(); }
+  catch (e) { if (!$("login").hidden) return; toast(e.message); }
+}
+
+$("pwBtn").onclick = () => { password = $("pw").value; try { localStorage.setItem("app_pw", password); } catch {} start(); };
+$("pw").onkeydown = (e) => { if (e.key === "Enter") $("pwBtn").click(); };
+const drop = $("drop");
+drop.onclick = () => $("fileIn").click();
+$("fileIn").onchange = (e) => upload(e.target.files);
+drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("over"); };
+drop.ondragleave = () => drop.classList.remove("over");
+drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove("over"); upload(e.dataTransfer.files); };
+$("clearRefs").onclick = () => clearKind("refs", "semua gambar rujukan");
+$("clearAll").onclick = () => clearKind("all", "SEMUA fail (gambar dan video)");
+start();
+</script>
+</body>
+</html>

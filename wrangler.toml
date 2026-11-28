@@ -1,0 +1,23 @@
+name = "video-ai-studio"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+account_id = "4fd0474ffd5a897e1881196c1e8a69b2"
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+
+[[r2_buckets]]
+binding = "MEDIA"
+bucket_name = "video-ai-studio-media"
+
+[vars]
+# Had storan dalam bait (5 GB)
+STORAGE_CAP_BYTES = "5368709120"
+# Had kos per video (USD), untuk fasa seterusnya
+BUDGET_PER_VIDEO_USD = "1"
+
+# Rahsia (set dengan `wrangler secret put`, jangan simpan dalam repo):
+#   APP_PASSWORD   - kata laluan untuk buka app (pilihan tapi digalakkan)
+#   RUNPOD_API_KEY - ditambah kemudian di Fasa 2
