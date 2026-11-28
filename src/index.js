@@ -1,4 +1,5 @@
-// Worker utama: API storan R2 + hidang web app (folder public/)
+// Worker utama: API storan R2 + hidang web app (public/index.html)
+import HTML from "../public/index.html";
 
 const MAX_UPLOAD_BYTES = 200 * 1024 * 1024; // 200 MB satu fail
 const ALLOWED_PREFIXES = ["refs/", "videos/"];
@@ -150,6 +151,9 @@ export default {
         return json({ error: "Ralat pelayan", detail: String(err?.message || err) }, 500);
       }
     }
-    return env.ASSETS.fetch(request);
+    if (url.pathname === "/" || url.pathname === "/index.html") {
+      return new Response(HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" } });
+    }
+    return new Response("Tidak dijumpai", { status: 404 });
   },
 };
