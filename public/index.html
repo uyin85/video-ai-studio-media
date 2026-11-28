@@ -61,6 +61,11 @@
   textarea.sm { min-height: 60px; }
   .busy { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: none; place-items: center; z-index: 9; }
   .busy div { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px 20px; }
+  .thumbs { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
+  .thumbs .ref { width: 64px; }
+  .ok { color: var(--ok); } .bad { color: var(--bad); } .warn { color: var(--warn); }
+  .issues { font-size: 13px; margin: 6px 0 0; padding-left: 18px; }
+  .checkbox { border: 1px dashed var(--line); border-radius: 8px; padding: 10px; margin-top: 10px; font-size: 13px; }
   .tag { display: inline-block; font-size: 12px; color: var(--muted); border: 1px solid var(--line); border-radius: 99px; padding: 1px 8px; margin-left: 6px; }
 </style>
 </head>
@@ -102,6 +107,13 @@
     </div>
 
     <div id="dramaPanel" hidden>
+      <details class="ep" id="libBox">
+        <summary>Pustaka watak <span class="tag" id="libCount">0</span></summary>
+        <p class="muted" style="margin:8px 0 0">Setiap watak ada gambar rujukan yang Azrin luluskan sekali, kemudian dipakai semula dalam semua drama. Ubah rupa atau gambar, watak perlu diluluskan semula.</p>
+        <div id="libList" class="chars" style="margin-top:8px"></div>
+        <div class="row" style="margin-top:8px"><button class="ghost" id="libAdd">+ Watak baharu</button></div>
+        <input type="file" id="libFile" accept="image/*" multiple hidden>
+      </details>
       <div class="row" style="margin-top:16px">
         <select id="dramaList" style="flex:1;min-width:0"><option value="">Drama tersimpan...</option></select>
         <button class="ghost" id="dramaNewBtn">+ Baharu</button>
@@ -192,7 +204,7 @@ async function refresh() {
   for (const x of f.files) {
     const li = document.createElement("li");
     li.innerHTML = `<span></span><span class="muted"></span><button class="ghost" style="padding:2px 8px">Padam</button>`;
-    li.children[0].textContent = (x.key.startsWith("videos/") ? "🎞 " : x.key.startsWith("dramas/") ? "📜 " : "🖼 ") + x.name;
+    li.children[0].textContent = (x.key.startsWith("videos/") ? "🎞 " : x.key.startsWith("dramas/") ? "📜 " : x.key.startsWith("chars/") ? "👤 " : "🖼 ") + x.name;
     li.children[1].textContent = fmt(x.size);
     li.children[2].onclick = () => del(x.key);
     $("files").appendChild(li);
@@ -245,7 +257,7 @@ document.querySelectorAll(".mode[data-mode]").forEach((el) => {
     document.querySelectorAll(".mode[data-mode]").forEach((m) => m.classList.toggle("on", m === el));
     $("clipPanel").hidden = el.dataset.mode !== "clip";
     $("dramaPanel").hidden = el.dataset.mode !== "drama";
-    if (el.dataset.mode === "drama") loadDramaList();
+    if (el.dataset.mode === "drama") { loadDramaList(); loadLib(); }
   };
 });
 
@@ -273,7 +285,7 @@ $("dramaList").onchange = async (e) => {
   const id = e.target.value;
   if (!id) return;
   if (dirty && !confirm("Ada perubahan belum disimpan. Teruskan?")) return;
-  try { drama = await api("/api/dramas/" + id); dirty = false; renderDrama(); }
+  try { drama = await api("/api/dramas/" + id); dirty = false; checks = {}; renderDrama(); }
   catch (err) { toast(err.message); }
 };
 
@@ -310,10 +322,11 @@ const textToDialogue = (t) => t.split("\n").map((l) => l.trim()).filter(Boolean)
   return i > 0 ? { speaker: l.slice(0, i).trim(), line: l.slice(i + 1).trim() } : { speaker: "", line: l };
 });
 
-function field(path, value, { label, area, sm } = {}) {
+function field(path, value, { label, area, sm, ph } = {}) {
+  const p = ph ? ` placeholder="${esc(ph)}"` : "";
   const input = area
-    ? `<textarea class="${sm ? "sm" : ""}" data-path="${path}">${esc(value)}</textarea>`
-    : `<input type="text" data-path="${path}" value="${esc(value)}">`;
+    ? `<textarea class="${sm ? "sm" : ""}" data-path="${path}"${p}>${esc(value)}</textarea>`
+    : `<input type="text" data-path="${path}" value="${esc(value)}"${p}>`;
   return (label ? `<label>${label}</label>` : "") + input;
 }
 
@@ -330,13 +343,28 @@ function renderDrama() {
     ${field("logline", d.logline, { label: "Logline", area: true, sm: true })}
     <p class="muted" style="margin:8px 0 0">${d.episodes.length} episod · ${d.settings.seconds} saat setiap satu${d.settings.style ? " · " + esc(d.settings.style) : ""}</p>
 
-    <label>Watak (rupa ini dipakai untuk semua episod supaya konsisten)</label>
-    <div class="chars">${d.characters.map((c, i) => `
+    <label>Watak (pautkan ke pustaka supaya rupa sama dalam semua episod)</label>
+    <div class="chars">${d.characters.map((c, i) => {
+      const L = c.libId ? libById(c.libId) : null;
+      return `
       <div class="char">
-        <div class="grid2">${field(`characters.${i}.name`, c.name)}${field(`characters.${i}.role`, c.role)}</div>
-        ${field(`characters.${i}.look`, c.look, { area: true, sm: true })}
+        <select data-link="${i}">
+          <option value="">Tidak dipautkan ke pustaka</option>
+          ${lib.map((x) => `<option value="${esc(x.id)}" ${x.id === c.libId ? "selected" : ""}>${esc(x.name)} ${x.approved ? "(lulus)" : "(belum lulus)"}</option>`).join("")}
+          <option value="__new">+ Simpan watak ini ke pustaka</option>
+        </select>
+        ${L ? `
+          <div class="thumbs">${(L.refKeys || []).map((k) => `<div class="ref"><img loading="lazy" src="${fileUrl(k)}" alt=""></div>`).join("")}</div>
+          <div><b>${esc(L.name)}</b> <span class="tag ${L.approved ? "ok" : "bad"}">${L.approved ? "Lulus v" + L.version : "Belum lulus v" + L.version}</span></div>
+          ${field(`characters.${i}.role`, c.role)}
+          <p class="muted" style="margin:6px 0 0">${esc(L.look)}</p>
+          <p class="muted" style="margin:4px 0 0">Ubah rupa dan gambar di Pustaka watak.</p>`
+        : `
+          <div class="grid2" style="margin-top:6px">${field(`characters.${i}.name`, c.name)}${field(`characters.${i}.role`, c.role)}</div>
+          ${field(`characters.${i}.look`, c.look, { area: true, sm: true })}`}
         <div class="row" style="margin-top:6px"><button class="ghost" data-act="delChar" data-i="${i}" style="padding:2px 8px">Buang watak</button></div>
-      </div>`).join("")}
+      </div>`;
+    }).join("")}
     </div>
     <div class="row" style="margin-top:8px"><button class="ghost" data-act="addChar">+ Tambah watak</button></div>
 
@@ -352,7 +380,9 @@ function renderDrama() {
         <div class="row" style="margin-top:8px">
           <button data-act="scenes" data-n="${ep.number}">${ep.scenes?.length ? "Jana semula babak" : "Jana babak"}</button>
           <button class="ghost" data-act="rewrite" data-n="${ep.number}">Tulis semula rangka</button>
+          ${ep.scenes?.length ? `<button class="ghost" data-act="check" data-n="${ep.number}">Semak skrip (percuma)</button>` : ""}
         </div>
+        ${renderCheck(ep.number)}
         ${(ep.scenes || []).map((sc, si) => `
           <div class="scene">
             <h4>Babak ${sc.number || si + 1} <span class="tag">${sceneSeconds(sc)} saat</span></h4>
@@ -363,8 +393,14 @@ function renderDrama() {
             ${field(`episodes.${ei}.scenes.${si}.narration`, sc.narration, { label: "Narasi", area: true, sm: true })}
             ${(sc.shots || []).map((sh, hi) => `
               <div class="shot">
-                <div class="grid2">${field(`episodes.${ei}.scenes.${si}.shots.${hi}.camera`, sh.camera)}${field(`episodes.${ei}.scenes.${si}.shots.${hi}.seconds`, sh.seconds)}</div>
-                ${field(`episodes.${ei}.scenes.${si}.shots.${hi}.prompt`, sh.prompt, { area: true, sm: true })}
+                ${shotBadge(ep.number, si, hi)}
+                <div class="grid2">${field(`episodes.${ei}.scenes.${si}.shots.${hi}.camera`, sh.camera, { ph: "Kamera" })}${field(`episodes.${ei}.scenes.${si}.shots.${hi}.seconds`, sh.seconds)}</div>
+                <div class="grid2">
+                  <input type="text" data-csv="episodes.${ei}.scenes.${si}.shots.${hi}.characters" value="${esc((sh.characters || []).join(", "))}" placeholder="Watak dalam shot">
+                  ${field(`episodes.${ei}.scenes.${si}.shots.${hi}.speaker`, sh.speaker || "", { ph: "Siapa bercakap (kosong jika tiada)" })}
+                </div>
+                ${field(`episodes.${ei}.scenes.${si}.shots.${hi}.line`, sh.line || "", { area: true, sm: true, ph: "Dialog dalam shot ini" })}
+                ${field(`episodes.${ei}.scenes.${si}.shots.${hi}.prompt`, sh.prompt, { area: true, sm: true, ph: "Prompt visual (Bahasa Inggeris)" })}
               </div>`).join("")}
           </div>`).join("")}
       </details>`).join("")}
@@ -381,6 +417,8 @@ $("dramaEditor").addEventListener("input", (e) => {
   if (t.dataset.path) {
     const isNum = /\.seconds$/.test(t.dataset.path);
     setPath(drama, t.dataset.path, isNum ? Number(t.value) || 0 : t.value);
+  } else if (t.dataset.csv) {
+    setPath(drama, t.dataset.csv, t.value.split(",").map((x) => x.trim()).filter(Boolean));
   } else if (t.dataset.dialogue) {
     const [ei, si] = t.dataset.dialogue.split(".").map(Number);
     drama.episodes[ei].scenes[si].dialogue = textToDialogue(t.value);
@@ -411,6 +449,15 @@ $("dramaEditor").addEventListener("click", async (e) => {
       drama = null; dirty = false; $("dramaEditor").hidden = true; $("dramaForm").hidden = false;
       loadDramaList(); refresh(); return toast("Drama dipadam");
     }
+    if (act === "check") {
+      if (dirty) await saveDrama(true);
+      const r = await api(`/api/dramas/${drama.id}/check`, { method: "POST" });
+      checks = Object.fromEntries(r.episodes.map((x) => [x.number, x]));
+      const n = b.dataset.n;
+      renderDrama();
+      const det = $("dramaEditor").querySelector(`details.ep[data-n="${n}"]`); if (det) det.open = true;
+      return;
+    }
     if (act === "scenes" || act === "rewrite") {
       const n = b.dataset.n;
       const instruction = b.closest("details").querySelector(".instr").value;
@@ -424,6 +471,143 @@ $("dramaEditor").addEventListener("click", async (e) => {
     }
   } catch (err) { toast(err.message); }
   busy(false);
+});
+
+// ---------- Semakan & kos ----------
+let checks = {};
+function renderCheck(n) {
+  const c = checks[n];
+  if (!c) return "";
+  const cost = c.cost;
+  const li = (arr, cls) => arr.map((x) => `<li class="${cls}">${esc(x)}</li>`).join("");
+  return `<div class="checkbox">
+    <div><b class="${c.ready ? "ok" : "bad"}">${c.ready ? "✅ Semua shot sedia" : "❌ Belum sedia"}</b> · ${c.readyShots}/${c.totalShots} shot sedia</div>
+    <div style="margin-top:4px">Anggaran kos: <b class="${cost.overBudget ? "bad" : "ok"}">USD ${cost.usd.toFixed(2)}</b> daripada had USD ${cost.budget}
+      <span class="muted">(gambar ${cost.parts.images.toFixed(2)}, video ${cost.parts.video.toFixed(2)}, lip-sync ${cost.parts.lipsync.toFixed(2)} · ${cost.seconds} saat, ${cost.shots} shot)</span></div>
+    <div class="muted">Anggaran awal, akan diukur semula bila RunPod siap.</div>
+    ${c.errors.length || c.warnings.length ? `<ul class="issues">${li(c.errors, "bad")}${li(c.warnings, "warn")}</ul>` : ""}
+    <div class="row" style="margin-top:8px"><button disabled title="Aktif bila RunPod disambung">Jana gambar dulu (2 calon setiap shot)</button></div>
+    <div class="muted" style="margin-top:4px">Aliran: gambar pertama setiap shot → Azrin luluskan → baru jana video. Butang aktif bila RunPod disambung.</div>
+  </div>`;
+}
+function shotBadge(n, si, hi) {
+  const r = checks[n]?.shots?.[`${si}.${hi}`];
+  if (!r) return "";
+  const issues = [...r.errors.map((x) => `<li class="bad">${esc(x)}</li>`), ...r.warnings.map((x) => `<li class="warn">${esc(x)}</li>`)].join("");
+  return `<div><span class="tag ${r.ready ? "ok" : "bad"}">${r.ready ? "Sedia" : "Belum sedia"}</span></div>${issues ? `<ul class="issues">${issues}</ul>` : ""}`;
+}
+
+// ---------- Pustaka watak ----------
+let lib = [];
+let libUploadFor = null;
+const libById = (id) => lib.find((x) => x.id === id);
+
+async function loadLib() {
+  try { lib = (await api("/api/chars")).chars; renderLib(); if (drama) renderDrama(); }
+  catch (e) { toast(e.message); }
+}
+
+function renderLib() {
+  $("libCount").textContent = `${lib.filter((x) => x.approved).length}/${lib.length} lulus`;
+  $("libList").innerHTML = lib.length ? lib.map((c) => `
+    <div class="char" data-lib="${esc(c.id)}">
+      <div class="row" style="justify-content:space-between">
+        <span class="tag ${c.approved ? "ok" : "bad"}">${c.approved ? "Lulus v" + c.version : "Belum lulus v" + c.version}</span>
+      </div>
+      <div class="thumbs">${(c.refKeys || []).map((k) => `<div class="ref"><img loading="lazy" src="${fileUrl(k)}" alt=""><button data-lib-act="delRef" data-key="${esc(k)}" title="Buang">✕</button></div>`).join("")}</div>
+      <div class="grid2"><input type="text" data-lf="name" value="${esc(c.name)}" placeholder="Nama"><input type="text" data-lf="role" value="${esc(c.role)}" placeholder="Peranan"></div>
+      <textarea class="sm" data-lf="look" placeholder="Rupa fizikal: umur, badan, rambut, pakaian">${esc(c.look)}</textarea>
+      <input type="text" data-lf="voice" value="${esc(c.voice || "")}" placeholder="Suara (contoh: lelaki muda, lembut, loghat utara)">
+      <div class="row" style="margin-top:6px">
+        <button class="ghost" data-lib-act="addRef">+ Gambar</button>
+        <button class="ghost" data-lib-act="save">Simpan</button>
+        ${c.approved ? "" : `<button data-lib-act="approve" ${c.refKeys?.length ? "" : "disabled title='Tambah gambar dahulu'"}>Luluskan</button>`}
+        <button class="danger" data-lib-act="del">Padam</button>
+      </div>
+    </div>`).join("") : `<p class="muted">Belum ada watak. Tambah di sini, atau simpan watak daripada drama.</p>`;
+}
+
+async function putLib(id, body) {
+  const c = await api("/api/chars/" + id, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  lib = lib.map((x) => (x.id === id ? c : x));
+  return c;
+}
+
+$("libAdd").onclick = async () => {
+  try {
+    const c = await api("/api/chars", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Watak baharu" }) });
+    lib.push(c); renderLib();
+  } catch (e) { toast(e.message); }
+};
+
+$("libList").addEventListener("click", async (e) => {
+  const b = e.target.closest("button[data-lib-act]");
+  if (!b) return;
+  const card = b.closest("[data-lib]");
+  const id = card.dataset.lib;
+  const c = libById(id);
+  const act = b.dataset.libAct;
+  try {
+    if (act === "addRef") { libUploadFor = id; return $("libFile").click(); }
+    if (act === "save") {
+      const body = {};
+      card.querySelectorAll("[data-lf]").forEach((el) => (body[el.dataset.lf] = el.value));
+      const before = c.version;
+      const n = await putLib(id, body);
+      toast(n.version !== before ? "Disimpan. Rupa berubah, perlu diluluskan semula." : "Disimpan");
+    }
+    if (act === "delRef") {
+      if (!confirm("Buang gambar rujukan ini? Watak perlu diluluskan semula.")) return;
+      await putLib(id, { refKeys: c.refKeys.filter((k) => k !== b.dataset.key) });
+    }
+    if (act === "approve") {
+      const n = await api(`/api/chars/${id}/approve`, { method: "POST" });
+      lib = lib.map((x) => (x.id === id ? n : x));
+      toast(`${n.name} diluluskan`);
+    }
+    if (act === "del") {
+      if (!confirm(`Padam ${c.name} dan gambarnya daripada pustaka?`)) return;
+      await api("/api/chars/" + id, { method: "DELETE" });
+      lib = lib.filter((x) => x.id !== id);
+    }
+    renderLib(); if (drama) renderDrama(); refresh();
+  } catch (err) { toast(err.message); }
+});
+
+$("libFile").onchange = async (e) => {
+  const id = libUploadFor; const c = libById(id);
+  if (!c) return;
+  const keys = [...(c.refKeys || [])];
+  busy(true, "Memuat naik gambar...");
+  try {
+    for (const file of e.target.files) {
+      if (!file.type.startsWith("image/")) continue;
+      const r = await api(`/api/upload?kind=refs&name=${encodeURIComponent(file.name)}`, { method: "PUT", headers: { "content-type": file.type }, body: file });
+      keys.push(r.key);
+    }
+    await putLib(id, { refKeys: keys });
+    renderLib(); if (drama) renderDrama(); refresh();
+  } catch (err) { toast(err.message); }
+  busy(false);
+  e.target.value = "";
+};
+
+$("dramaEditor").addEventListener("change", async (e) => {
+  const sel = e.target.closest("select[data-link]");
+  if (!sel) return;
+  const i = Number(sel.dataset.link);
+  const c = drama.characters[i];
+  try {
+    if (sel.value === "__new") {
+      const n = await api("/api/chars", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: c.name, role: c.role, look: c.look }) });
+      lib.push(n); c.libId = n.id; renderLib();
+      toast(`${n.name} disimpan ke pustaka. Tambah gambar dan luluskan di Pustaka watak.`);
+    } else if (sel.value) {
+      const L = libById(sel.value);
+      c.libId = L.id; c.name = L.name; c.look = L.look;
+    } else c.libId = "";
+    dirty = true; renderDrama();
+  } catch (err) { toast(err.message); }
 });
 
 window.addEventListener("beforeunload", (e) => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });

@@ -1,5 +1,7 @@
 // Perancang drama mikro: cerita -> episod -> babak -> shot
 // Guna Workers AI (binding env.AI). Disimpan sebagai JSON dalam R2 di bawah dramas/.
+import { listChars } from "./chars.js";
+import { checkEpisode, estimateEpisode, costConfig } from "./checks.js";
 
 const DEFAULT_MODEL = "@cf/openai/gpt-oss-120b";
 
@@ -43,18 +45,24 @@ const clampInt = (v, min, max, def) => {
   return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : def;
 };
 
-function outlineContext(d) {
+function outlineContext(d, libById) {
   return JSON.stringify({
     title: d.title,
     logline: d.logline,
     style: d.settings?.style,
-    characters: d.characters,
+    characters: (d.characters || []).map((c) => {
+      const lib = c.libId && libById ? libById.get(c.libId) : null;
+      return { name: lib?.name || c.name, role: c.role, look: lib?.look || c.look };
+    }),
     episodes: d.episodes.map((e) => ({ number: e.number, title: e.title, summary: e.summary, cliffhanger: e.cliffhanger })),
   });
 }
 
-async function generateOutline(env, { idea, episodes, seconds, style }) {
-  const prompt = `Idea cerita: ${idea}
+async function generateOutline(env, { idea, episodes, seconds, style }, lib) {
+  const libText = lib.length
+    ? `\nWatak sedia ada dalam pustaka (guna semula jika sesuai, kekalkan nama tepat): ${JSON.stringify(lib.map((c) => ({ name: c.name, role: c.role, look: c.look })))}`
+    : "";
+  const prompt = `Idea cerita: ${idea}${libText}
 Bilangan episod: ${episodes}. Panjang setiap episod: ${seconds} saat.
 Gaya / genre: ${style || "bebas, ikut idea"}.
 
@@ -66,9 +74,10 @@ Mesti tepat ${episodes} episod.`;
   return askAI(env, prompt, 6000);
 }
 
-async function generateScenes(env, d, ep, instruction) {
+async function generateScenes(env, d, ep, instruction, libById) {
   const seconds = d.settings?.seconds || 60;
-  const prompt = `Rangka siri: ${outlineContext(d)}
+  const names = (d.characters || []).map((c) => (c.libId && libById.get(c.libId)?.name) || c.name).filter(Boolean);
+  const prompt = `Rangka siri: ${outlineContext(d, libById)}
 
 Tulis babak untuk Episod ${ep.number} "${ep.title}" (jumlah lebih kurang ${seconds} saat).
 Ringkasan episod: ${ep.summary}
@@ -77,15 +86,17 @@ ${instruction ? "Arahan tambahan daripada pengguna: " + instruction : ""}
 
 Pecahkan kepada 3 hingga 8 babak. Setiap babak ada 1 hingga 4 shot (setiap shot 2 hingga 6 saat), jumlah saat semua shot lebih kurang ${seconds}.
 Dialog dan narasi dalam Bahasa Melayu. "prompt" shot dalam Bahasa Inggeris untuk model video AI: subjek (guna rupa watak), aksi, latar, pencahayaan, gaya sinematik, vertical 9:16.
+Nama watak yang dibenarkan sahaja: ${JSON.stringify(names)}. Jangan cipta watak bernama baharu; figuran tanpa nama boleh disebut dalam prompt sebagai "villagers" dsb.
+Setiap shot: "characters" = watak bernama yang kelihatan dalam shot; "speaker" = watak yang bercakap dalam shot ini (kosong jika tiada); "line" = ayat yang dia sebut dalam shot ini. Seorang penutur sahaja setiap shot. Penutur mesti ada dalam "characters".
 Pulangkan JSON:
 {"scenes":[{"number":1,"location":"","time":"","characters":["nama"],"action":"apa berlaku","dialogue":[{"speaker":"","line":""}],"narration":"",
-"shots":[{"camera":"close-up/medium/wide + gerakan","seconds":3,"prompt":""}]}]}`;
+"shots":[{"camera":"close-up/medium/wide + gerakan","seconds":3,"characters":["nama"],"speaker":"","line":"","prompt":""}]}]}`;
   const out = await askAI(env, prompt, 8000);
   return Array.isArray(out.scenes) ? out.scenes : [];
 }
 
-async function rewriteEpisode(env, d, ep, instruction) {
-  const prompt = `Rangka siri: ${outlineContext(d)}
+async function rewriteEpisode(env, d, ep, instruction, libById) {
+  const prompt = `Rangka siri: ${outlineContext(d, libById)}
 
 Tulis semula rangka Episod ${ep.number} sahaja mengikut arahan ini: ${instruction || "jadikan lebih dramatik dan menarik"}.
 Kekalkan kesinambungan dengan episod lain.
@@ -140,7 +151,8 @@ export async function handleDrama(request, env, url, json) {
       seconds: clampInt(body.seconds, 15, 180, 60),
       style: String(body.style || "").slice(0, 300),
     };
-    const out = await generateOutline(env, { idea, ...settings });
+    const lib = await listChars(env);
+    const out = await generateOutline(env, { idea, ...settings }, lib);
     const episodes = (out.episodes || []).map((e, i) => ({
       number: i + 1,
       title: e.title || `Episod ${i + 1}`,
@@ -155,7 +167,10 @@ export async function handleDrama(request, env, url, json) {
       settings,
       title: out.title || "Drama baharu",
       logline: out.logline || "",
-      characters: (out.characters || []).map((c) => ({ name: c.name || "", role: c.role || "", look: c.look || "", refKeys: [] })),
+      characters: (out.characters || []).map((c) => {
+        const match = lib.find((l) => l.name.trim().toLowerCase() === String(c.name || "").trim().toLowerCase());
+        return { name: c.name || "", role: c.role || "", look: match?.look || c.look || "", libId: match?.id || "" };
+      }),
       episodes,
     };
     return json(await save(env, d), 201);
@@ -180,19 +195,31 @@ export async function handleDrama(request, env, url, json) {
     }
   }
 
+  // Semakan percuma + anggaran kos untuk semua episod
+  if (parts[3] === "check" && method === "POST") {
+    const libById = new Map((await listChars(env)).map((c) => [c.id, c]));
+    const cfg = costConfig(env);
+    const episodes = d.episodes.map((ep) => ({
+      ...checkEpisode(d, ep, libById, d.settings?.seconds),
+      cost: estimateEpisode(ep, cfg),
+    }));
+    return json({ episodes, checkedAt: new Date().toISOString() });
+  }
+
   // /api/dramas/:id/episodes/:n/(scenes|rewrite)
   if (parts[3] === "episodes" && method === "POST") {
+    const libById = new Map((await listChars(env)).map((c) => [c.id, c]));
     const n = parseInt(parts[4], 10);
     const ep = d.episodes.find((e) => e.number === n);
     if (!ep) return json({ error: "Episod tidak dijumpai" }, 404);
     const body = await request.json().catch(() => ({}));
     const instruction = String(body.instruction || "").slice(0, 1000);
     if (parts[5] === "scenes") {
-      ep.scenes = await generateScenes(env, d, ep, instruction);
+      ep.scenes = await generateScenes(env, d, ep, instruction, libById);
       return json(await save(env, d));
     }
     if (parts[5] === "rewrite") {
-      const out = await rewriteEpisode(env, d, ep, instruction);
+      const out = await rewriteEpisode(env, d, ep, instruction, libById);
       Object.assign(ep, {
         title: out.title || ep.title,
         summary: out.summary || ep.summary,
